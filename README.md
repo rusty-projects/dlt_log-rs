@@ -16,7 +16,7 @@ Add the `dlt_log` crate to your `Cargo.toml`:
 ```toml
 [dependencies]
 log = { version = "0.4", features = ["std"] }
-dlt_log = "1"
+dlt_log = "2"
 ```
 
 Initialize it once with your application and context information, then use the `log` macros:
