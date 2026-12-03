@@ -3,6 +3,8 @@
 //! [`InitializeError`]: crate::InitializeError
 //! [`DltError`]: crate::DltError
 //! [`Builder`]: crate::Builder
+//! [`Prefix::Target`]: crate::Prefix::Target
+//! [`Prefix::None`]: crate::Prefix::None
 #![doc = include_str!("../README.md")]
 
 use log::{Level, Metadata, Record, SetLoggerError};
@@ -212,7 +214,20 @@ pub fn init(
     Builder::new(app_id, app_description, context_id, context_description).init()
 }
 
-/// Initializes the DLT logging system with several contexts.
+/// Prefix added to each message, see [`Builder::prefix`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Prefix {
+    /// File name without path and line number: `[file.rs:42] message`.
+    #[default]
+    FileLine,
+    /// The `log` target, which is the module path by default: `[my_app::net] message`.
+    Target,
+    /// No prefix, only the message.
+    None,
+}
+
+/// Initializes the DLT logging system with several contexts or other options.
 ///
 /// DLT contexts have their own log level, which can be changed at runtime. [`Builder::context`]
 /// assigns the messages of a `log` target, which is the module path by default, to a context. All
@@ -239,6 +254,7 @@ pub struct Builder {
     contexts: Vec<(String, String)>,
     /// Targets and the index of their context.
     targets: Vec<(String, usize)>,
+    prefix: Prefix,
 }
 
 impl Builder {
@@ -255,6 +271,7 @@ impl Builder {
             app_description: app_description.to_owned(),
             contexts: vec![(context_id.to_owned(), context_description.to_owned())],
             targets: Vec::new(),
+            prefix: Prefix::default(),
         }
     }
 
@@ -276,6 +293,12 @@ impl Builder {
             self.contexts.push((id.to_owned(), description.to_owned()));
         }
         self.targets.push((target.to_owned(), index));
+        self
+    }
+
+    /// Sets the prefix added to each message, [`Prefix::FileLine`] by default.
+    pub fn prefix(mut self, prefix: Prefix) -> Builder {
+        self.prefix = prefix;
         self
     }
 
@@ -316,6 +339,7 @@ impl Builder {
         log::set_boxed_logger(Box::new(DltLogger {
             contexts,
             targets: self.targets,
+            prefix: self.prefix,
             _app: app,
         }))?;
         *initialized = true;
@@ -389,6 +413,7 @@ struct DltLogger {
     contexts: Vec<Context>,
     /// Targets and the index of their context.
     targets: Vec<(String, usize)>,
+    prefix: Prefix,
     /// Declared last, as fields are dropped in order and contexts have to be unregistered first.
     _app: App,
 }
@@ -438,7 +463,7 @@ impl log::Log for DltLogger {
             return;
         }
 
-        let c_text = to_c_string(format_message(record));
+        let c_text = to_c_string(format_message(record, self.prefix));
 
         let _dlt_return_value =
             unsafe { libdlt::dlt_log_string(context.0, level, c_text.as_ptr()) };
@@ -448,16 +473,20 @@ impl log::Log for DltLogger {
     fn flush(&self) {}
 }
 
-/// Formats a log record as `[file:line] message`, with the file name stripped of its path.
-fn format_message(record: &Record) -> String {
-    // use `file()` instead of `file_static()`, as records created at runtime, e.g. by log
-    // bridges, only provide a non-static file name
-    format!(
-        "[{}:{}] {}",
-        record.file().unwrap_or("?").rsplit('/').next().unwrap(),
-        record.line().unwrap_or(0),
-        record.args()
-    )
+/// Formats a log record as message with the given prefix.
+fn format_message(record: &Record, prefix: Prefix) -> String {
+    match prefix {
+        // use `file()` instead of `file_static()`, as records created at runtime, e.g. by log
+        // bridges, only provide a non-static file name
+        Prefix::FileLine => format!(
+            "[{}:{}] {}",
+            record.file().unwrap_or("?").rsplit('/').next().unwrap(),
+            record.line().unwrap_or(0),
+            record.args()
+        ),
+        Prefix::Target => format!("[{}] {}", record.target(), record.args()),
+        Prefix::None => record.args().to_string(),
+    }
 }
 
 /// Converts a message to a C string, escaping interior NUL bytes as `\0`.
@@ -561,6 +590,25 @@ mod tests {
     }
 
     #[test]
+    fn test_format_message_prefix() {
+        let record = Record::builder()
+            .args(format_args!("message"))
+            .target("app::net")
+            .file(Some("src/net/mod.rs"))
+            .line(Some(42))
+            .build();
+
+        for (prefix, expected) in [
+            (Prefix::default(), "[mod.rs:42] message"),
+            (Prefix::FileLine, "[mod.rs:42] message"),
+            (Prefix::Target, "[app::net] message"),
+            (Prefix::None, "message"),
+        ] {
+            assert_eq!(format_message(&record, prefix), expected);
+        }
+    }
+
+    #[test]
     fn test_format_message_static_file() {
         let record = Record::builder()
             .args(format_args!("message"))
@@ -568,7 +616,10 @@ mod tests {
             .line(Some(42))
             .build();
 
-        assert_eq!(format_message(&record), "[static.rs:42] message");
+        assert_eq!(
+            format_message(&record, Prefix::FileLine),
+            "[static.rs:42] message"
+        );
     }
 
     #[test]
@@ -581,7 +632,10 @@ mod tests {
             .line(Some(7))
             .build();
 
-        assert_eq!(format_message(&record), "[dynamic.rs:7] message");
+        assert_eq!(
+            format_message(&record, Prefix::FileLine),
+            "[dynamic.rs:7] message"
+        );
     }
 
     #[test]
@@ -592,7 +646,7 @@ mod tests {
             .line(None)
             .build();
 
-        assert_eq!(format_message(&record), "[?:0] message");
+        assert_eq!(format_message(&record, Prefix::FileLine), "[?:0] message");
     }
 
     #[test]
@@ -604,7 +658,10 @@ mod tests {
                 .line(Some(1))
                 .build();
 
-            assert_eq!(format_message(&record), format!("[{}:1] message", expected));
+            assert_eq!(
+                format_message(&record, Prefix::FileLine),
+                format!("[{}:1] message", expected)
+            );
         }
     }
 }

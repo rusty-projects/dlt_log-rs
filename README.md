@@ -55,6 +55,22 @@ fn main() {
 A target also applies to the modules below it.
 Messages without a matching target are sent to the default context.
 
+### Message prefix
+
+Messages start with the file name and line number by default, e.g. `[lib.rs:42] message`.
+As the path is not included, file names like `lib.rs` or `mod.rs` are ambiguous if messages of several crates or modules are logged.
+Use [`Prefix::Target`] to show the `log` target instead, which is the module path by default, or [`Prefix::None`] to log only the message:
+
+```rust
+fn main() {
+    let _ = dlt_log::Builder::new("TEST", "Rust tests", "EXPL", "Smoke test example")
+        .prefix(dlt_log::Prefix::Target)
+        .init();
+
+    log::info!(target: "my_app::net", "Logged as [my_app::net] ...");
+}
+```
+
 ## Viewing logs
 
 Connect the DLT viewer to the DLT daemon to view the log messages.
@@ -164,7 +180,7 @@ log::info!("User name: {:?}", user_input);
 ## Message length limit
 
 DLT limits the size of a log message payload, by default to 1390 bytes (`DLT_USER_BUF_MAX_SIZE`).
-The limit applies to the complete payload, which also contains the `[file:line] ` prefix added by this crate and a few bytes of DLT argument header.
+The limit applies to the complete payload, which also contains the prefix added by this crate (`[file:line] ` by default) and a few bytes of DLT argument header.
 Longer messages are truncated by the DLT library, which appends `... <<Message truncated, too long>>`.
 The full message is still formatted before it is truncated.
 
@@ -187,6 +203,8 @@ Errors of the DLT library are represented by [`DltError`], which is independent 
 [`init`]: https://docs.rs/dlt_log/latest/dlt_log/fn.init.html
 [`InitializeError`]: https://docs.rs/dlt_log/latest/dlt_log/enum.InitializeError.html
 [`Builder`]: https://docs.rs/dlt_log/latest/dlt_log/struct.Builder.html
+[`Prefix::Target`]: https://docs.rs/dlt_log/latest/dlt_log/enum.Prefix.html#variant.Target
+[`Prefix::None`]: https://docs.rs/dlt_log/latest/dlt_log/enum.Prefix.html#variant.None
 [`DltError`]: https://docs.rs/dlt_log/latest/dlt_log/enum.DltError.html
 
 ## License
