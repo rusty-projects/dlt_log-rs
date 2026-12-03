@@ -2,10 +2,11 @@
 // Overrides the docs.rs fallback link in README.md with an intra-doc link.
 //! [`InitializeError`]: crate::InitializeError
 //! [`DltError`]: crate::DltError
+//! [`Builder`]: crate::Builder
 #![doc = include_str!("../README.md")]
 
 use log::{Level, Metadata, Record, SetLoggerError};
-use std::ffi::{CString, NulError};
+use std::ffi::{CStr, CString, NulError};
 use std::fmt;
 use std::sync::{Mutex, PoisonError};
 
@@ -173,7 +174,7 @@ impl From<SetLoggerError> for InitializeError {
 /// Initializes the DLT logging system with the provided application and context information.
 ///
 /// This function registers the application and context with the DLT daemon and sets up the logger
-/// to send log messages to the DLT system.
+/// to send log messages to the DLT system. Use [`Builder`] to register several contexts.
 ///
 /// # Arguments
 ///
@@ -208,74 +209,208 @@ pub fn init(
     context_id: &str,
     context_description: &str,
 ) -> Result<(), InitializeError> {
-    // convert all strings first, so that no DLT state is created for invalid input
-    let c_app_id = CString::new(app_id)?;
-    let c_app_description = CString::new(app_description)?;
-    let c_context_id = CString::new(context_id)?;
-    let c_context_description = CString::new(context_description)?;
-
-    // serialize initialization, so that concurrent calls cannot interleave their DLT
-    // registrations; a panic cannot leave the flag in an inconsistent state, so ignore poisoning
-    let mut initialized = INITIALIZED.lock().unwrap_or_else(PoisonError::into_inner);
-    if *initialized {
-        // registering again would replace the application of the running logger, so fail before
-        // any DLT call
-        return Err(InitializeError::AlreadyInitialized);
-    }
-
-    // register application
-    DltError::check(unsafe {
-        libdlt::dlt_register_app(c_app_id.as_ptr(), c_app_description.as_ptr())
-    })?;
-
-    // create logger
-    let ctx: Box<libdlt::DltContext> = Box::default();
-    let ctx = Box::into_raw(ctx);
-
-    // register context
-    if let Err(err) = DltError::check(unsafe {
-        libdlt::dlt_register_context(ctx, c_context_id.as_ptr(), c_context_description.as_ptr())
-    }) {
-        // context is not registered, so DLT does not use it and it can be freed
-        drop(unsafe { Box::from_raw(ctx) });
-        let _ = unsafe { libdlt::dlt_unregister_app() };
-        return Err(err.into());
-    }
-
-    // set global logger; fails if another logger is already set
-    if let Err(err) = log::set_boxed_logger(Box::new(DltLogger { ctx })) {
-        // undo the registration, so that no DLT state is left behind
-        let _ = unsafe { libdlt::dlt_unregister_context(ctx) };
-        drop(unsafe { Box::from_raw(ctx) });
-        let _ = unsafe { libdlt::dlt_unregister_app() };
-        return Err(err.into());
-    }
-    *initialized = true;
-
-    // set max level; the DLT log level can change at runtime, so the logger checks it on each call
-    log::set_max_level(log::STATIC_MAX_LEVEL);
-
-    Ok(())
+    Builder::new(app_id, app_description, context_id, context_description).init()
 }
 
-/// Whether [`init`] has set the global logger. The mutex also serializes calls to [`init`].
+/// Initializes the DLT logging system with several contexts.
+///
+/// DLT contexts have their own log level, which can be changed at runtime. [`Builder::context`]
+/// assigns the messages of a `log` target, which is the module path by default, to a context. All
+/// other messages use the default context.
+///
+/// # Example
+///
+/// ```rust
+/// fn main() {
+///     let _ = dlt_log::Builder::new("APID", "Application Description", "MAIN", "Default context")
+///         .context("NET", "Network", "my_app::net")
+///         .context("DB", "Database", "my_app::db")
+///         .init();
+///     log::info!("This is an info message of context MAIN");
+///     log::info!(target: "my_app::net::http", "This is an info message of context NET");
+/// }
+/// ```
+#[derive(Debug, Clone)]
+#[must_use = "the logger is only set by calling `init`"]
+pub struct Builder {
+    app_id: String,
+    app_description: String,
+    /// IDs and descriptions, the first one is the default context.
+    contexts: Vec<(String, String)>,
+    /// Targets and the index of their context.
+    targets: Vec<(String, usize)>,
+}
+
+impl Builder {
+    /// Creates a builder with the application and the default context, see [`init`](crate::init())
+    /// for the arguments.
+    pub fn new(
+        app_id: &str,
+        app_description: &str,
+        context_id: &str,
+        context_description: &str,
+    ) -> Builder {
+        Builder {
+            app_id: app_id.to_owned(),
+            app_description: app_description.to_owned(),
+            contexts: vec![(context_id.to_owned(), context_description.to_owned())],
+            targets: Vec::new(),
+        }
+    }
+
+    /// Uses a context for all messages with the given `log` target and the targets below it.
+    ///
+    /// For example, `my_app::net` also applies to `my_app::net::http`, but not to
+    /// `my_app::network`. If several targets match, the longest one is used.
+    ///
+    /// To use a context for several targets, call this function for each of them with the same
+    /// ID. The description of the first call is used. Note that the DLT protocol version 1 only
+    /// supports IDs with up to 4 characters, longer ones are truncated.
+    pub fn context(mut self, id: &str, description: &str, target: &str) -> Builder {
+        let known = self
+            .contexts
+            .iter()
+            .position(|(known_id, _)| known_id == id);
+        let index = known.unwrap_or(self.contexts.len());
+        if known.is_none() {
+            self.contexts.push((id.to_owned(), description.to_owned()));
+        }
+        self.targets.push((target.to_owned(), index));
+        self
+    }
+
+    /// Registers the application and all contexts with the DLT daemon and sets up the logger.
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`init`](crate::init()). A failed call leaves no DLT state behind
+    /// and does not affect an already running logger.
+    pub fn init(self) -> Result<(), InitializeError> {
+        // convert all strings first, so that no DLT state is created for invalid input
+        let app_id = CString::new(self.app_id)?;
+        let app_description = CString::new(self.app_description)?;
+        let contexts = self
+            .contexts
+            .into_iter()
+            .map(|(id, description)| Ok((CString::new(id)?, CString::new(description)?)))
+            .collect::<Result<Vec<_>, NulError>>()?;
+
+        // serialize initialization, so that concurrent calls cannot interleave their DLT
+        // registrations; a panic cannot leave the flag in an inconsistent state, so ignore
+        // poisoning
+        let mut initialized = INITIALIZED.lock().unwrap_or_else(PoisonError::into_inner);
+        if *initialized {
+            // registering again would replace the application of the running logger, so fail
+            // before any DLT call
+            return Err(InitializeError::AlreadyInitialized);
+        }
+
+        // in case of an error, dropping the application and the contexts undoes the registration
+        let app = App::register(&app_id, &app_description)?;
+        let contexts = contexts
+            .iter()
+            .map(|(id, description)| Context::register(id, description))
+            .collect::<Result<Vec<_>, DltError>>()?;
+
+        // set global logger; fails and drops the logger if another logger is already set
+        log::set_boxed_logger(Box::new(DltLogger {
+            contexts,
+            targets: self.targets,
+            _app: app,
+        }))?;
+        *initialized = true;
+
+        // set max level; the DLT log level can change at runtime, so the logger checks it on each
+        // call
+        log::set_max_level(log::STATIC_MAX_LEVEL);
+
+        Ok(())
+    }
+}
+
+/// Whether [`Builder::init`] has set the global logger. The mutex also serializes calls to it.
 static INITIALIZED: Mutex<bool> = Mutex::new(false);
 
-struct DltLogger {
-    ctx: *mut libdlt::DltContext,
+/// Application registered with DLT, unregistered on drop.
+struct App;
+
+impl App {
+    fn register(id: &CStr, description: &CStr) -> Result<App, DltError> {
+        DltError::check(unsafe { libdlt::dlt_register_app(id.as_ptr(), description.as_ptr()) })?;
+        Ok(App)
+    }
 }
 
-// The `DltLogger` struct is marked as `Send` and `Sync` because the underlying DLT library is
-// thread-safe, see https://github.com/COVESA/dlt-daemon/blob/master/doc/dlt_design_specification.md.
-unsafe impl Send for DltLogger {}
-unsafe impl Sync for DltLogger {}
+impl Drop for App {
+    fn drop(&mut self) {
+        let _ = unsafe { libdlt::dlt_unregister_app() };
+    }
+}
 
-impl DltLogger {
-    /// Returns whether DLT currently logs messages of `level` for the context of this logger.
+/// Context registered with DLT, unregistered and freed on drop.
+struct Context(*mut libdlt::DltContext);
+
+// The `Context` struct is marked as `Send` and `Sync` because the underlying DLT library is
+// thread-safe, see https://github.com/COVESA/dlt-daemon/blob/master/doc/dlt_design_specification.md.
+unsafe impl Send for Context {}
+unsafe impl Sync for Context {}
+
+impl Context {
+    fn register(id: &CStr, description: &CStr) -> Result<Context, DltError> {
+        let ctx: Box<libdlt::DltContext> = Box::default();
+        let ctx = Box::into_raw(ctx);
+        let result = DltError::check(unsafe {
+            libdlt::dlt_register_context(ctx, id.as_ptr(), description.as_ptr())
+        });
+        if let Err(err) = result {
+            // context is not registered, so DLT does not use it and it can be freed
+            drop(unsafe { Box::from_raw(ctx) });
+            return Err(err);
+        }
+        Ok(Context(ctx))
+    }
+
+    /// Returns whether DLT currently logs messages of `level` for this context.
     fn is_level_enabled(&self, level: libdlt::DltLogLevelType) -> bool {
-        let dlt_return_value = unsafe { libdlt::dlt_user_is_logLevel_enabled(self.ctx, level) };
+        let dlt_return_value = unsafe { libdlt::dlt_user_is_logLevel_enabled(self.0, level) };
         dlt_return_value == DltReturnValue::DLT_RETURN_TRUE
     }
+}
+
+impl Drop for Context {
+    fn drop(&mut self) {
+        let _ = unsafe { libdlt::dlt_unregister_context(self.0) };
+        drop(unsafe { Box::from_raw(self.0) });
+    }
+}
+
+struct DltLogger {
+    /// The first one is the default context.
+    contexts: Vec<Context>,
+    /// Targets and the index of their context.
+    targets: Vec<(String, usize)>,
+    /// Declared last, as fields are dropped in order and contexts have to be unregistered first.
+    _app: App,
+}
+
+impl DltLogger {
+    /// Returns the context for messages with the given `log` target.
+    fn context(&self, target: &str) -> &Context {
+        &self.contexts[context_index(&self.targets, target)]
+    }
+}
+
+/// Returns the context index of the longest entry matching `target`, 0 if there is none.
+fn context_index(targets: &[(String, usize)], target: &str) -> usize {
+    targets
+        .iter()
+        .filter(|(prefix, _)| {
+            target
+                .strip_prefix(prefix.as_str())
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with("::"))
+        })
+        .max_by_key(|(prefix, _)| prefix.len())
+        .map_or(0, |(_, index)| *index)
 }
 
 /// Converts a `log` level to the corresponding DLT log level.
@@ -291,19 +426,22 @@ fn dlt_level(level: Level) -> libdlt::DltLogLevelType {
 
 impl log::Log for DltLogger {
     fn enabled(&self, metadata: &Metadata) -> bool {
-        self.is_level_enabled(dlt_level(metadata.level()))
+        self.context(metadata.target())
+            .is_level_enabled(dlt_level(metadata.level()))
     }
 
     fn log(&self, record: &Record) {
+        let context = self.context(record.target());
         let level = dlt_level(record.level());
         // skip formatting of messages that DLT would drop
-        if !self.is_level_enabled(level) {
+        if !context.is_level_enabled(level) {
             return;
         }
 
         let c_text = to_c_string(format_message(record));
 
-        let _dlt_return_value = unsafe { libdlt::dlt_log_string(self.ctx, level, c_text.as_ptr()) };
+        let _dlt_return_value =
+            unsafe { libdlt::dlt_log_string(context.0, level, c_text.as_ptr()) };
         // not much we can do here in case of error
     }
 
@@ -336,9 +474,6 @@ fn to_c_string(mut text: String) -> CString {
 
 #[cfg(test)]
 mod tests {
-    use log::Log;
-    use std::ptr::null_mut;
-
     use super::*;
 
     #[test]
@@ -403,33 +538,26 @@ mod tests {
     }
 
     #[test]
-    fn test_flush() {
-        let logger = DltLogger { ctx: null_mut() };
-        // does nothing
-        logger.flush();
-    }
+    fn test_context_index() {
+        let targets = [("app::net", 1), ("app::net::http", 2), ("app::db", 1)]
+            .map(|(target, index)| (target.to_owned(), index));
 
-    #[test]
-    fn test_enabled_without_context() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let metadata = Metadata::builder().level(Level::Error).build();
-        assert!(!logger.enabled(&metadata));
-    }
-
-    #[test]
-    fn test_log_without_context() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let record = Record::builder()
-            .args(format_args!("Test log message"))
-            .level(Level::Info)
-            .file(Some("test_file.rs"))
-            .line(Some(42))
-            .build();
-
-        // message is dropped without panic
-        logger.log(&record);
+        for (target, expected) in [
+            ("app::net", 1),
+            ("app::net::tcp", 1),
+            // longest match, independent of the order
+            ("app::net::http", 2),
+            ("app::net::http::client", 2),
+            // several targets with the same context
+            ("app::db", 1),
+            // default context
+            ("app", 0),
+            ("app::network", 0),
+            ("other::app::net", 0),
+            ("", 0),
+        ] {
+            assert_eq!(context_index(&targets, target), expected, "{target}");
+        }
     }
 
     #[test]

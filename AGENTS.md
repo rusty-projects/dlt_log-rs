@@ -29,7 +29,7 @@ Always reference these instructions first and fallback to search or bash command
 - **Tests with DLT daemon**:
   - Start daemon (if not already running, check with `pgrep dlt-daemon`): `./scripts/start-dlt-daemon.sh`
   - Run all tests: `cargo test`
-  - `tests/log.rs`, `tests/log_nulerror.rs`, `tests/log_threads.rs` and `tests/init_double.rs` use `dlt-receive` (package `dlt-tools`, shared helper in `tests/common/mod.rs`) to verify that messages reach the daemon; `tests/log_threads.rs` logs from several threads at once.
+  - `tests/log.rs`, `tests/log_nulerror.rs`, `tests/log_threads.rs`, `tests/log_contexts.rs` and `tests/init_double.rs` use `dlt-receive` (package `dlt-tools`, shared helper in `tests/common/mod.rs`) to verify that messages reach the daemon; `tests/log_threads.rs` logs from several threads at once.
   - `tests/log_level.rs` checks that `log::log_enabled!` follows the DLT log level and that messages of disabled levels are not formatted. It does not need the daemon.
   - Without daemon, the tests using `dlt-receive` skip the check. `DLT_LOG_REQUIRE_DAEMON=1` makes them fail instead (set in `scripts/ci.sh` and `scripts/coverage.sh`).
 

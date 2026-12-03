@@ -35,6 +35,26 @@ fn main() {
 
 The build needs `libclang-dev` for the binding generation and `libdlt-dev` to link against the DLT library, see [Build requirements](#build-requirements).
 
+### Several contexts
+
+DLT contexts have their own log level, which can be changed at runtime.
+Use a [`Builder`] to assign `log` targets, which are the module paths by default, to different contexts:
+
+```rust
+fn main() {
+    let _ = dlt_log::Builder::new("TEST", "Rust tests", "MAIN", "Default context")
+        .context("NET", "Network", "my_app::net")
+        .context("HTTP", "HTTP client", "reqwest")
+        .init();
+
+    log::info!("Sent to context MAIN");
+    log::info!(target: "my_app::net::tcp", "Sent to context NET");
+}
+```
+
+A target also applies to the modules below it.
+Messages without a matching target are sent to the default context.
+
 ## Viewing logs
 
 Connect the DLT viewer to the DLT daemon to view the log messages.
@@ -166,6 +186,7 @@ Errors of the DLT library are represented by [`DltError`], which is independent 
 
 [`init`]: https://docs.rs/dlt_log/latest/dlt_log/fn.init.html
 [`InitializeError`]: https://docs.rs/dlt_log/latest/dlt_log/enum.InitializeError.html
+[`Builder`]: https://docs.rs/dlt_log/latest/dlt_log/struct.Builder.html
 [`DltError`]: https://docs.rs/dlt_log/latest/dlt_log/enum.DltError.html
 
 ## License
