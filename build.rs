@@ -13,16 +13,20 @@ fn main() {
         .allowlist_item("dlt_register_context")
         .allowlist_item("dlt_unregister_app")
         .allowlist_item("dlt_unregister_context")
-        .allowlist_item("dlt_log_string")
+        .allowlist_item("dlt_user_log_write_start")
+        .allowlist_item("dlt_user_log_write_utf8_string")
+        .allowlist_item("dlt_user_log_write_finish")
         .allowlist_item("dlt_user_log_resend_buffer")
         // returned by the DLT library, which may be of another version than the header, so any value
         // must be valid; a Rust enum would be undefined behaviour for unknown values
         .newtype_enum("DltReturnValue")
         // only passed to the DLT library, so a Rust enum is fine
         .rustified_enum("DltLogLevelType")
+        // field of DltContextData, which is written by the DLT library
+        .newtype_enum("DltTimestampType")
         // the return value shall always be checked
         .must_use_type("DltReturnValue")
-        // default for initialization of DltContext
+        // default for initialization of DltContext and DltContextData
         .derive_default(true)
         .generate()
         .expect("Unable to generate bindings");
