@@ -5,8 +5,9 @@
 #![doc = include_str!("../README.md")]
 
 use log::{Level, Metadata, Record, SetLoggerError};
-use std::ffi::{CString, NulError};
+use std::ffi::{CStr, CString, NulError};
 use std::fmt;
+use std::ptr::null_mut;
 use std::sync::{Mutex, PoisonError};
 
 /// this module includes the generated bindings for the DLT library
@@ -285,10 +286,10 @@ impl log::Log for DltLogger {
             Level::Trace => libdlt::DltLogLevelType::DLT_LOG_VERBOSE,
         };
 
-        let c_text = to_c_string(format_message(record));
-
-        let _dlt_return_value = unsafe { libdlt::dlt_log_string(self.ctx, level, c_text.as_ptr()) };
-        // not much we can do here in case of error
+        // the message is only formatted if DLT has enabled the level
+        if let Some(message) = DltMessage::start(self.ctx, level) {
+            message.send(&to_c_string(format_message(record)));
+        }
     }
 
     fn flush(&self) {
@@ -296,6 +297,44 @@ impl log::Log for DltLogger {
         // buffered. Try once to send them, as waiting for the daemon could block forever.
         let _dlt_return_value = unsafe { libdlt::dlt_user_log_resend_buffer() };
         // not much we can do here in case of error, the messages stay in the buffer
+    }
+}
+
+/// A message that has been started, but not sent yet.
+struct DltMessage {
+    data: libdlt::DltContextData,
+}
+
+impl DltMessage {
+    /// Starts a message, returns `None` if the level is disabled or in case of an error.
+    ///
+    /// `ctx` must be null or a registered context.
+    fn start(ctx: *mut libdlt::DltContext, level: libdlt::DltLogLevelType) -> Option<DltMessage> {
+        let mut message = DltMessage {
+            data: libdlt::DltContextData::default(),
+        };
+        let value = unsafe { libdlt::dlt_user_log_write_start(ctx, &mut message.data, level) };
+        (value == DltReturnValue::DLT_RETURN_TRUE).then_some(message)
+    }
+
+    /// Sends the message with the given text.
+    fn send(mut self, text: &CStr) {
+        // text that is too long is truncated and reported as error, so send it in any case
+        let _dlt_return_value =
+            unsafe { libdlt::dlt_user_log_write_utf8_string(&mut self.data, text.as_ptr()) };
+        let _dlt_return_value = unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
+        // not much we can do here in case of error
+    }
+}
+
+impl Drop for DltMessage {
+    /// Frees the buffer of a message that has not been sent, because formatting it has panicked.
+    fn drop(&mut self) {
+        if !self.data.buffer.is_null() {
+            // without handle, the message is not sent, only the buffer is freed
+            self.data.handle = null_mut();
+            let _dlt_return_value = unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
+        }
     }
 }
 
@@ -326,7 +365,6 @@ fn to_c_string(mut text: String) -> CString {
 #[cfg(test)]
 mod tests {
     use log::Log;
-    use std::ptr::null_mut;
 
     use super::*;
 

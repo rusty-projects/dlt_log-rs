@@ -43,6 +43,7 @@ Connect the DLT viewer to the DLT daemon to view the log messages.
 
 Log levels and logging backend are configured by the DLT system, see the [DLT documentation](https://github.com/COVESA/dlt-daemon/blob/master/doc/dlt_for_developers.md).
 The default log level is `info`, so only messages with level `info` or higher are logged.
+Messages of disabled levels are not formatted, so they cost little.
 For example, to enable all log levels, set the `DLT_INITIAL_LOG_LEVEL` environment variable to `::6`.
 To print the messages to the console in addition, set `DLT_LOCAL_PRINT_MODE` to `FORCE_ON`:
 
