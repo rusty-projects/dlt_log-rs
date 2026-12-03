@@ -1,6 +1,7 @@
 #![allow(clippy::needless_doctest_main)]
 // Overrides the docs.rs fallback link in README.md with an intra-doc link.
 //! [`InitializeError`]: crate::InitializeError
+//! [`DltError`]: crate::DltError
 #![doc = include_str!("../README.md")]
 
 use log::{Level, Metadata, Record, SetLoggerError};
@@ -11,8 +12,94 @@ use std::sync::{Mutex, PoisonError};
 /// this module includes the generated bindings for the DLT library
 mod libdlt;
 
-// re-export the DLT return value from the `libdlt` module for use in the `InitializeError` enum
-pub use libdlt::DltReturnValue;
+use libdlt::DltReturnValue;
+
+/// Represents an error returned by the DLT library.
+///
+/// The variants do not depend on the version of the DLT library. Return values without a variant
+/// are represented by [`DltError::Unknown`]. Later versions of this crate may add variants for
+/// them, so use [`DltError::code`] to check for such a value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum DltError {
+    /// Unspecified error (`DLT_RETURN_ERROR`).
+    Error,
+    /// Error of the pipe to the DLT daemon (`DLT_RETURN_PIPE_ERROR`).
+    PipeError,
+    /// The pipe to the DLT daemon is full (`DLT_RETURN_PIPE_FULL`).
+    PipeFull,
+    /// A buffer is full (`DLT_RETURN_BUFFER_FULL`).
+    BufferFull,
+    /// A parameter is invalid, e.g. an empty ID (`DLT_RETURN_WRONG_PARAMETER`).
+    WrongParameter,
+    /// The user buffer is full (`DLT_RETURN_USER_BUFFER_FULL`).
+    UserBufferFull,
+    /// Logging is disabled (`DLT_RETURN_LOGGING_DISABLED`).
+    LoggingDisabled,
+    /// Invalid file size (`DLT_RETURN_FILESZERR`).
+    FileSizeError,
+    /// The trace load limit is exceeded (`DLT_RETURN_LOAD_EXCEEDED`, since DLT v2.18.11).
+    LoadExceeded,
+    /// Any other return value, e.g. of a newer version of the DLT library.
+    Unknown(i32),
+}
+
+impl DltError {
+    /// Maps a return value to an error, returns `Ok` for `DLT_RETURN_OK`.
+    fn check(value: DltReturnValue) -> Result<(), DltError> {
+        // use numbers instead of the generated constants, as it depends on the version of the DLT
+        // header which constants exist
+        Err(match value.0 {
+            0 => return Ok(()),
+            -1 => DltError::Error,
+            -2 => DltError::PipeError,
+            -3 => DltError::PipeFull,
+            -4 => DltError::BufferFull,
+            -5 => DltError::WrongParameter,
+            -6 => DltError::UserBufferFull,
+            -7 => DltError::LoggingDisabled,
+            -8 => DltError::FileSizeError,
+            -9 => DltError::LoadExceeded,
+            code => DltError::Unknown(code),
+        })
+    }
+
+    /// Returns the numeric value returned by the DLT library.
+    pub fn code(&self) -> i32 {
+        match self {
+            DltError::Error => -1,
+            DltError::PipeError => -2,
+            DltError::PipeFull => -3,
+            DltError::BufferFull => -4,
+            DltError::WrongParameter => -5,
+            DltError::UserBufferFull => -6,
+            DltError::LoggingDisabled => -7,
+            DltError::FileSizeError => -8,
+            DltError::LoadExceeded => -9,
+            DltError::Unknown(code) => *code,
+        }
+    }
+}
+
+impl fmt::Display for DltError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let text = match self {
+            DltError::Error => "unspecified error",
+            DltError::PipeError => "pipe error",
+            DltError::PipeFull => "pipe is full",
+            DltError::BufferFull => "buffer is full",
+            DltError::WrongParameter => "wrong parameter",
+            DltError::UserBufferFull => "user buffer is full",
+            DltError::LoggingDisabled => "logging is disabled",
+            DltError::FileSizeError => "invalid file size",
+            DltError::LoadExceeded => "trace load limit is exceeded",
+            DltError::Unknown(_) => "unknown error",
+        };
+        write!(f, "{} ({})", text, self.code())
+    }
+}
+
+impl std::error::Error for DltError {}
 
 #[derive(Debug)]
 /// Represents possible errors that can occur during initialization.
@@ -33,10 +120,10 @@ pub enum InitializeError {
     LoggerError(SetLoggerError),
     /// Represents an error returned by the DLT library.
     ///
-    /// This variant encapsulates the [`DltReturnValue`],
+    /// This variant encapsulates the [`DltError`],
     /// which provides detailed information about the specific error encountered
     /// during DLT operations.
-    DltLibraryError(DltReturnValue),
+    DltLibraryError(DltError),
 }
 
 impl fmt::Display for InitializeError {
@@ -47,8 +134,8 @@ impl fmt::Display for InitializeError {
             }
             InitializeError::AlreadyInitialized => write!(f, "DLT logger is already initialized"),
             InitializeError::LoggerError(_) => write!(f, "failed to set the logger"),
-            InitializeError::DltLibraryError(value) => {
-                write!(f, "DLT library returned an error: {}", value.0)
+            InitializeError::DltLibraryError(err) => {
+                write!(f, "DLT library returned an error: {}", err)
             }
         }
     }
@@ -68,6 +155,12 @@ impl std::error::Error for InitializeError {
 impl From<NulError> for InitializeError {
     fn from(err: NulError) -> InitializeError {
         InitializeError::ConversionError(err)
+    }
+}
+
+impl From<DltError> for InitializeError {
+    fn from(err: DltError) -> InitializeError {
+        InitializeError::DltLibraryError(err)
     }
 }
 
@@ -131,25 +224,22 @@ pub fn init(
     }
 
     // register application
-    let dlt_return_value =
-        unsafe { libdlt::dlt_register_app(c_app_id.as_ptr(), c_app_description.as_ptr()) };
-    if dlt_return_value != DltReturnValue::DLT_RETURN_OK {
-        return Err(InitializeError::DltLibraryError(dlt_return_value));
-    }
+    DltError::check(unsafe {
+        libdlt::dlt_register_app(c_app_id.as_ptr(), c_app_description.as_ptr())
+    })?;
 
     // create logger
     let ctx: Box<libdlt::DltContext> = Box::default();
     let ctx = Box::into_raw(ctx);
 
     // register context
-    let dlt_return_value = unsafe {
+    if let Err(err) = DltError::check(unsafe {
         libdlt::dlt_register_context(ctx, c_context_id.as_ptr(), c_context_description.as_ptr())
-    };
-    if dlt_return_value != DltReturnValue::DLT_RETURN_OK {
+    }) {
         // context is not registered, so DLT does not use it and it can be freed
         drop(unsafe { Box::from_raw(ctx) });
         let _ = unsafe { libdlt::dlt_unregister_app() };
-        return Err(InitializeError::DltLibraryError(dlt_return_value));
+        return Err(err.into());
     }
 
     // set global logger; fails if another logger is already set
@@ -234,6 +324,49 @@ mod tests {
     use std::ptr::null_mut;
 
     use super::*;
+
+    #[test]
+    fn test_dlt_error() {
+        assert_eq!(DltError::check(DltReturnValue::DLT_RETURN_OK), Ok(()));
+
+        for (value, expected, text) in [
+            (-1, DltError::Error, "unspecified error (-1)"),
+            (-2, DltError::PipeError, "pipe error (-2)"),
+            (-3, DltError::PipeFull, "pipe is full (-3)"),
+            (-4, DltError::BufferFull, "buffer is full (-4)"),
+            (-5, DltError::WrongParameter, "wrong parameter (-5)"),
+            (-6, DltError::UserBufferFull, "user buffer is full (-6)"),
+            (-7, DltError::LoggingDisabled, "logging is disabled (-7)"),
+            (-8, DltError::FileSizeError, "invalid file size (-8)"),
+            (
+                -9,
+                DltError::LoadExceeded,
+                "trace load limit is exceeded (-9)",
+            ),
+            // not defined in the header
+            (-1000, DltError::Unknown(-1000), "unknown error (-1000)"),
+            // defined, but neither success nor an error
+            (1, DltError::Unknown(1), "unknown error (1)"),
+        ] {
+            let err = DltError::check(DltReturnValue(value)).unwrap_err();
+            assert_eq!(err, expected);
+            assert_eq!(err.code(), value);
+            assert_eq!(err.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn test_dlt_error_matches_header() {
+        for (value, expected) in [
+            (DltReturnValue::DLT_RETURN_ERROR, DltError::Error),
+            (
+                DltReturnValue::DLT_RETURN_WRONG_PARAMETER,
+                DltError::WrongParameter,
+            ),
+        ] {
+            assert_eq!(DltError::check(value), Err(expected));
+        }
+    }
 
     #[test]
     fn test_to_c_string_without_nul() {

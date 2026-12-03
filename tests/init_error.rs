@@ -1,4 +1,4 @@
-use dlt_log::{init, DltReturnValue, InitializeError};
+use dlt_log::{init, DltError, InitializeError};
 use std::error::Error;
 
 struct OtherLogger;
@@ -40,11 +40,10 @@ fn init_error() {
     assert!(err.source().unwrap().is::<log::SetLoggerError>());
 
     // DLT library error, which cannot be provoked reliably
-    let err = InitializeError::DltLibraryError(DltReturnValue::DLT_RETURN_ERROR);
-    assert_eq!(err.to_string(), "DLT library returned an error: -1");
+    let err = InitializeError::DltLibraryError(DltError::Error);
+    assert_eq!(
+        err.to_string(),
+        "DLT library returned an error: unspecified error (-1)"
+    );
     assert!(err.source().is_none());
-
-    // value not defined in the header, e.g. returned by another version of the DLT library
-    let err = InitializeError::DltLibraryError(DltReturnValue(-1000));
-    assert_eq!(err.to_string(), "DLT library returned an error: -1000");
 }
