@@ -58,15 +58,27 @@ DLT_LOCAL_PRINT_MODE=FORCE_ON DLT_INITIAL_LOG_LEVEL="::6" cargo run --example si
 2025/12/11 18:13:51.456989   57739784 004 ECU1 TEST EXPL log error V 1 [[simple.rs:9] Error: Something went terribly right!]
 ```
 
+The log level can also be changed at runtime, e.g. with the DLT viewer.
+Messages of levels disabled in DLT are dropped before they are formatted.
+[`log::log_enabled!`](https://docs.rs/log/latest/log/macro.log_enabled.html) returns whether a level is currently enabled in DLT, e.g. to skip expensive computations:
+
+```rust
+if log::log_enabled!(log::Level::Debug) {
+    let state = "expensive debug output";
+    log::debug!("state: {}", state);
+}
+```
+
 ## Build requirements
 
 At least Rust 1.82 is required, as the latest `bindgen` does not support older versions, see [bindgen issue #3052](https://github.com/rust-lang/rust-bindgen/issues/3052).
 
 [`bindgen`](https://docs.rs/bindgen) generates the FFI bindings to the DLT C library during the build, so that they match the headers of your DLT library.
-It needs `libclang-dev`, and linking needs `libdlt-dev`. On Ubuntu:
+It needs `libclang-dev`, and linking needs `libdlt-dev`.
+For DLT versions before v2.18.11, a C compiler is needed as well, to make an inline function of the DLT header callable. On Ubuntu:
 
 ```bash
-sudo apt-get install libclang-dev libdlt-dev
+sudo apt-get install gcc libclang-dev libdlt-dev
 ```
 
 ### Cross-compilation
@@ -86,10 +98,13 @@ rustflags = [
 ]
 ```
 
-Bindgen needs the sysroot to find the DLT headers, so set `BINDGEN_EXTRA_CLANG_ARGS` before building:
+Bindgen needs the sysroot to find the DLT headers, so set `BINDGEN_EXTRA_CLANG_ARGS` before building.
+For DLT versions before v2.18.11, also set the C compiler and its flags for the target:
 
 ```bash
 export BINDGEN_EXTRA_CLANG_ARGS="--sysroot=/opt/poky/5.1.2/sysroots/cortexa57-poky-linux"
+export CC_aarch64_unknown_linux_gnu="/opt/poky/5.1.2/sysroots/x86_64-pokysdk-linux/usr/bin/aarch64-poky-linux/aarch64-poky-linux-gcc"
+export CFLAGS_aarch64_unknown_linux_gnu="--sysroot=/opt/poky/5.1.2/sysroots/cortexa57-poky-linux"
 cargo build --release --target aarch64-unknown-linux-gnu
 ```
 

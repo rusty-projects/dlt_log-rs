@@ -252,7 +252,7 @@ pub fn init(
     }
     *initialized = true;
 
-    // set max level; DLT system takes care on filtering
+    // set max level; the DLT log level can change at runtime, so the logger checks it on each call
     log::set_max_level(log::STATIC_MAX_LEVEL);
 
     Ok(())
@@ -270,20 +270,36 @@ struct DltLogger {
 unsafe impl Send for DltLogger {}
 unsafe impl Sync for DltLogger {}
 
+impl DltLogger {
+    /// Returns whether DLT currently logs messages of `level` for the context of this logger.
+    fn is_level_enabled(&self, level: libdlt::DltLogLevelType) -> bool {
+        let dlt_return_value = unsafe { libdlt::dlt_user_is_logLevel_enabled(self.ctx, level) };
+        dlt_return_value == DltReturnValue::DLT_RETURN_TRUE
+    }
+}
+
+/// Converts a `log` level to the corresponding DLT log level.
+fn dlt_level(level: Level) -> libdlt::DltLogLevelType {
+    match level {
+        Level::Error => libdlt::DltLogLevelType::DLT_LOG_ERROR,
+        Level::Warn => libdlt::DltLogLevelType::DLT_LOG_WARN,
+        Level::Info => libdlt::DltLogLevelType::DLT_LOG_INFO,
+        Level::Debug => libdlt::DltLogLevelType::DLT_LOG_DEBUG,
+        Level::Trace => libdlt::DltLogLevelType::DLT_LOG_VERBOSE,
+    }
+}
+
 impl log::Log for DltLogger {
-    fn enabled(&self, _metadata: &Metadata) -> bool {
-        // will be handled inside DLT
-        true
+    fn enabled(&self, metadata: &Metadata) -> bool {
+        self.is_level_enabled(dlt_level(metadata.level()))
     }
 
     fn log(&self, record: &Record) {
-        let level = match record.level() {
-            Level::Error => libdlt::DltLogLevelType::DLT_LOG_ERROR,
-            Level::Warn => libdlt::DltLogLevelType::DLT_LOG_WARN,
-            Level::Info => libdlt::DltLogLevelType::DLT_LOG_INFO,
-            Level::Debug => libdlt::DltLogLevelType::DLT_LOG_DEBUG,
-            Level::Trace => libdlt::DltLogLevelType::DLT_LOG_VERBOSE,
-        };
+        let level = dlt_level(record.level());
+        // skip formatting of messages that DLT would drop
+        if !self.is_level_enabled(level) {
+            return;
+        }
 
         let c_text = to_c_string(format_message(record));
 
@@ -394,16 +410,15 @@ mod tests {
     }
 
     #[test]
-    fn test_enabled() {
+    fn test_enabled_without_context() {
         let logger = DltLogger { ctx: null_mut() };
 
-        // always needs be enabled as this is handled by DLT
-        let metadata = Metadata::builder().level(Level::max()).build();
-        assert!(logger.enabled(&metadata));
+        let metadata = Metadata::builder().level(Level::Error).build();
+        assert!(!logger.enabled(&metadata));
     }
 
     #[test]
-    fn test_log() {
+    fn test_log_without_context() {
         let logger = DltLogger { ctx: null_mut() };
 
         let record = Record::builder()
@@ -413,67 +428,7 @@ mod tests {
             .line(Some(42))
             .build();
 
-        // just ensure that log does not panic
-        logger.log(&record);
-    }
-
-    #[test]
-    fn test_log_empty_values() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let record = Record::builder()
-            .args(format_args!(""))
-            .level(Level::Info)
-            .file(None)
-            .line(None)
-            .build();
-
-        // just ensure that log does not panic
-        logger.log(&record);
-    }
-
-    #[test]
-    fn test_log_paths() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let record = Record::builder()
-            .args(format_args!(""))
-            .level(Level::Info)
-            .file(Some("/my/test/path"))
-            .line(None)
-            .build();
-
-        // just ensure that log does not panic
-        logger.log(&record);
-    }
-
-    #[test]
-    fn test_log_paths_2() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let record = Record::builder()
-            .args(format_args!(""))
-            .level(Level::Info)
-            .file(Some("path/"))
-            .line(None)
-            .build();
-
-        // just ensure that log does not panic
-        logger.log(&record);
-    }
-
-    #[test]
-    fn test_log_paths_3() {
-        let logger = DltLogger { ctx: null_mut() };
-
-        let record = Record::builder()
-            .args(format_args!(""))
-            .level(Level::Info)
-            .file(Some("/"))
-            .line(None)
-            .build();
-
-        // just ensure that log does not panic
+        // message is dropped without panic
         logger.log(&record);
     }
 
