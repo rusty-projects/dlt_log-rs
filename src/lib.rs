@@ -6,7 +6,6 @@
 use log::{Level, Metadata, Record, SetLoggerError};
 use std::ffi::{CString, NulError};
 use std::fmt;
-use std::ptr::null_mut;
 use std::sync::{Mutex, PoisonError};
 
 /// this module includes the generated bindings for the DLT library
@@ -17,16 +16,20 @@ pub use libdlt::DltReturnValue;
 
 #[derive(Debug)]
 /// Represents possible errors that can occur during initialization.
+#[non_exhaustive]
 pub enum InitializeError {
     /// Represents an error that occurs when a null byte is found in a string
     /// where it is not allowed.
     ///
     /// This error is typically encountered when converting a Rust string to a C string.
     ConversionError(NulError),
+    /// [`init`] has already been called successfully.
+    ///
+    /// The running logger is not affected and continues to use the IDs of the first call.
+    AlreadyInitialized,
     /// Represents an error that occurs when setting the logger.
     ///
-    /// This error is typically encountered when there is an attempt to set a logger
-    /// after one has already been set, or if there is an issue with the logger configuration.
+    /// This error is encountered when another logger, not set by this crate, has already been set.
     LoggerError(SetLoggerError),
     /// Represents an error returned by the DLT library.
     ///
@@ -42,6 +45,7 @@ impl fmt::Display for InitializeError {
             InitializeError::ConversionError(_) => {
                 write!(f, "argument contains an interior null byte")
             }
+            InitializeError::AlreadyInitialized => write!(f, "DLT logger is already initialized"),
             InitializeError::LoggerError(_) => write!(f, "failed to set the logger"),
             InitializeError::DltLibraryError(value) => {
                 write!(f, "DLT library returned an error: {}", value.0)
@@ -54,6 +58,7 @@ impl std::error::Error for InitializeError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             InitializeError::ConversionError(err) => Some(err),
+            InitializeError::AlreadyInitialized => None,
             InitializeError::LoggerError(err) => Some(err),
             InitializeError::DltLibraryError(_) => None,
         }
@@ -90,10 +95,11 @@ impl From<SetLoggerError> for InitializeError {
 /// errors include:
 ///
 /// * `ConversionError` - If there is a null byte in the provided strings.
-/// * `LoggerError` - If there is an error setting the logger, e.g. because a logger is already set,
-///   also by a previous successful call of this function. A failed call leaves no DLT state behind
-///   and does not affect an already running logger.
+/// * `AlreadyInitialized` - If a previous call of this function was successful.
+/// * `LoggerError` - If there is an error setting the logger, because another logger is already set.
 /// * `DltLibraryError` - If there is an error returned by the DLT library.
+///
+/// A failed call leaves no DLT state behind and does not affect an already running logger.
 ///
 /// # Example
 ///
@@ -119,10 +125,9 @@ pub fn init(
     // registrations; a panic cannot leave the flag in an inconsistent state, so ignore poisoning
     let mut initialized = INITIALIZED.lock().unwrap_or_else(PoisonError::into_inner);
     if *initialized {
-        // Registering again would replace the application of the running logger, so fail before
-        // any DLT call. The global logger is set, so this returns the same error as setting it
-        // again.
-        return Err(log::set_logger(&UNUSED_LOGGER).unwrap_err().into());
+        // registering again would replace the application of the running logger, so fail before
+        // any DLT call
+        return Err(InitializeError::AlreadyInitialized);
     }
 
     // register application
@@ -165,9 +170,6 @@ pub fn init(
 
 /// Whether [`init`] has set the global logger. The mutex also serializes calls to [`init`].
 static INITIALIZED: Mutex<bool> = Mutex::new(false);
-
-/// Logger only used to obtain a [`SetLoggerError`] on repeated initialization, never set.
-static UNUSED_LOGGER: DltLogger = DltLogger { ctx: null_mut() };
 
 struct DltLogger {
     ctx: *mut libdlt::DltContext,
@@ -229,6 +231,7 @@ fn to_c_string(mut text: String) -> CString {
 #[cfg(test)]
 mod tests {
     use log::Log;
+    use std::ptr::null_mut;
 
     use super::*;
 

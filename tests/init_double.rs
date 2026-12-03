@@ -8,12 +8,12 @@ fn init_double() {
     assert!(init("TEST", "Rust tests", "INT", "Integration tests").is_ok());
     assert!(matches!(
         init("TEST", "Rust tests", "INT", "Integration tests"),
-        Err(InitializeError::LoggerError(_))
+        Err(InitializeError::AlreadyInitialized)
     ));
     // a failed init with different IDs must not change the running logger
     assert!(matches!(
         init("TST2", "Rust tests", "INT2", "Integration tests"),
-        Err(InitializeError::LoggerError(_))
+        Err(InitializeError::AlreadyInitialized)
     ));
 
     // unique marker, so that messages of previous runs do not match
