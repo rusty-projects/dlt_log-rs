@@ -155,6 +155,9 @@ What happens to buffered messages at the end of the process depends on how it en
   If the daemon is not running, the handler waits up to 10 seconds for it, then the messages are lost.
 - `std::process::abort`, a panic with `panic = "abort"` and signals that terminate the process do not run the exit handler, so buffered messages are lost.
 
+Once the exit handlers run, messages of threads that are still running are discarded, as the DLT library cannot be used safely anymore.
+Join your threads before exiting if you need their last messages.
+
 Call `log::logger().flush()` before aborting to send the buffered messages.
 It tries only once and does not wait for the daemon, so messages can still be lost if the daemon is not running or still cannot keep up.
 
