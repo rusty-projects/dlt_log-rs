@@ -14,8 +14,10 @@ fn main() {
         .allowlist_item("dlt_unregister_app")
         .allowlist_item("dlt_unregister_context")
         .allowlist_item("dlt_log_string")
-        // create rust-friendly enums
-        .rustified_enum("DltReturnValue")
+        // returned by the DLT library, which may be of another version than the header, so any value
+        // must be valid; a Rust enum would be undefined behaviour for unknown values
+        .newtype_enum("DltReturnValue")
+        // only passed to the DLT library, so a Rust enum is fine
         .rustified_enum("DltLogLevelType")
         // the return value shall always be checked
         .must_use_type("DltReturnValue")

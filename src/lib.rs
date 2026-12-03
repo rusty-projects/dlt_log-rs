@@ -44,7 +44,7 @@ impl fmt::Display for InitializeError {
             }
             InitializeError::LoggerError(_) => write!(f, "failed to set the logger"),
             InitializeError::DltLibraryError(value) => {
-                write!(f, "DLT library returned an error: {:?}", value)
+                write!(f, "DLT library returned an error: {}", value.0)
             }
         }
     }
