@@ -14,6 +14,7 @@ fn main() {
         .allowlist_item("dlt_unregister_app")
         .allowlist_item("dlt_unregister_context")
         .allowlist_item("dlt_log_string")
+        .allowlist_item("dlt_user_log_resend_buffer")
         // returned by the DLT library, which may be of another version than the header, so any value
         // must be valid; a Rust enum would be undefined behaviour for unknown values
         .newtype_enum("DltReturnValue")
