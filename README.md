@@ -69,6 +69,9 @@ It needs `libclang-dev`, and linking needs `libdlt-dev`. On Ubuntu:
 sudo apt-get install libclang-dev libdlt-dev
 ```
 
+The crate declares `links = "dlt"`, so Cargo reports an error if another crate in your dependency graph declares to link the DLT library as well, e.g. `dlt-sys`.
+Overriding the build script with `[target.<triple>.dlt]` in `.cargo/config.toml` is not supported, as the build script also generates the bindings.
+
 ### Cross-compilation
 
 As an example, assume a yocto SDK for aarch64 that includes the DLT library is installed at `/opt/poky/5.1.2`:

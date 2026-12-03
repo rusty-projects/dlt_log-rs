@@ -5,6 +5,7 @@ description = "Log crate adapter for integrating with the Diagnostic Log and Tra
 license = "MIT"
 edition = "2021"
 rust-version = "1.82"
+links = "dlt"
 repository = "https://github.com/rusty-projects/dlt_log-rs"
 keywords = ["dlt", "log", "logging", "adapter"]
 categories = ["development-tools::debugging"]
