@@ -145,7 +145,7 @@ for (i, chunk) in data.as_bytes().chunks(1000).enumerate() {
 
 ## Errors
 
-[`init`] returns an [`InitializeError`] if the initialization fails, because a parameter contains a NUL byte, another logger is set already, or the DLT library returns an error.
+[`init`] returns an [`InitializeError`] if the initialization fails, because a parameter contains a NUL byte, `init` was already called successfully, another logger is set already, or the DLT library returns an error.
 
 [`init`]: https://docs.rs/dlt_log/latest/dlt_log/fn.init.html
 [`InitializeError`]: https://docs.rs/dlt_log/latest/dlt_log/enum.InitializeError.html

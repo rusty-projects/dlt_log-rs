@@ -28,6 +28,11 @@ fn init_error() {
     assert_eq!(err.to_string(), "argument contains an interior null byte");
     assert!(err.source().unwrap().is::<std::ffi::NulError>());
 
+    // already initialized, see init_double.rs for the error being returned
+    let err = InitializeError::AlreadyInitialized;
+    assert_eq!(err.to_string(), "DLT logger is already initialized");
+    assert!(err.source().is_none());
+
     // logger error
     log::set_logger(&OTHER_LOGGER).unwrap();
     let err = init_boxed("TEST").unwrap_err();
