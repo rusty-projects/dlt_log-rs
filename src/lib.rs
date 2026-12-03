@@ -291,7 +291,12 @@ impl log::Log for DltLogger {
         // not much we can do here in case of error
     }
 
-    fn flush(&self) {}
+    fn flush(&self) {
+        // Messages are sent to the daemon immediately, only those that could not be sent are
+        // buffered. Try once to send them, as waiting for the daemon could block forever.
+        let _dlt_return_value = unsafe { libdlt::dlt_user_log_resend_buffer() };
+        // not much we can do here in case of error, the messages stay in the buffer
+    }
 }
 
 /// Formats a log record as `[file:line] message`, with the file name stripped of its path.
@@ -384,13 +389,6 @@ mod tests {
     fn test_to_c_string_with_nul() {
         let c_text = to_c_string(String::from("a\0b\0"));
         assert_eq!(c_text.to_bytes(), br"a\0b\0");
-    }
-
-    #[test]
-    fn test_flush() {
-        let logger = DltLogger { ctx: null_mut() };
-        // does nothing
-        logger.flush();
     }
 
     #[test]

@@ -143,6 +143,21 @@ for (i, chunk) in data.as_bytes().chunks(1000).enumerate() {
 }
 ```
 
+## Buffered messages and exit
+
+Messages are sent to the DLT daemon immediately.
+If this is not possible, because the daemon is not running or cannot keep up, the DLT library buffers them and retries in the background every 500 ms.
+The buffer is limited, further messages are discarded when it is full.
+
+What happens to buffered messages at the end of the process depends on how it ends:
+
+- Returning from `main`, `std::process::exit` and a panic of the main thread run the exit handler of the DLT library, which sends the buffered messages.
+  If the daemon is not running, the handler waits up to 10 seconds for it, then the messages are lost.
+- `std::process::abort`, a panic with `panic = "abort"` and signals that terminate the process do not run the exit handler, so buffered messages are lost.
+
+Call `log::logger().flush()` before aborting to send the buffered messages.
+It tries only once and does not wait for the daemon, so messages can still be lost if the daemon is not running or still cannot keep up.
+
 ## Errors
 
 [`init`] returns an [`InitializeError`] if the initialization fails, because a parameter contains a NUL byte, `init` was already called successfully, another logger is set already, or the DLT library returns an error.
