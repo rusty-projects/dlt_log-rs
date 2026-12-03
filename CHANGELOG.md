@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0](https://github.com/rusty-projects/dlt_log-rs/compare/v1.1.1...v2.0.0) - 2026-12-03
+
+### Added
+
+- [**breaking**] add DltError independent of DLT version ([#180](https://github.com/rusty-projects/dlt_log-rs/pull/180))
+- [**breaking**] add InitializeError::AlreadyInitialized ([#181](https://github.com/rusty-projects/dlt_log-rs/pull/181))
+
+### Fixed
+
+- [**breaking**] accept unknown DLT return values ([#179](https://github.com/rusty-projects/dlt_log-rs/pull/179))
+
+### Other
+
+- *(deps)* Bump release-plz/action from 0.5.146 to 0.5.148 in the github-actions group across 1 directory ([#175](https://github.com/rusty-projects/dlt_log-rs/pull/175))
+- *(deps)* Bump the "devcontainer" group with 3 updates across multiple ecosystems ([#177](https://github.com/rusty-projects/dlt_log-rs/pull/177))
+- cache devcontainer image layers ([#178](https://github.com/rusty-projects/dlt_log-rs/pull/178))
+- *(deps)* Bump the "devcontainer" group with 1 update across multiple ecosystems ([#170](https://github.com/rusty-projects/dlt_log-rs/pull/170))
+- *(deps)* Bump virtualenv from 21.14.7 to 21.14.13 in /.devcontainer ([#171](https://github.com/rusty-projects/dlt_log-rs/pull/171))
+- *(deps)* Bump filelock from 4.1.1 to 4.2.1 in /.devcontainer ([#172](https://github.com/rusty-projects/dlt_log-rs/pull/172))
+- *(deps)* Bump release-plz/action from 0.5.142 to 0.5.146 in the github-actions group ([#173](https://github.com/rusty-projects/dlt_log-rs/pull/173))
+
 ## [1.1.1](https://github.com/rusty-projects/dlt_log-rs/compare/v1.1.0...v1.1.1) - 2026-10-18
 
 ### Other
