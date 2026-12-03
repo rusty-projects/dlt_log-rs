@@ -27,6 +27,9 @@ jobs:
       fail-fast: false
 
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write # publish the devcontainer image
 
     steps:
     - name: Checkout
@@ -37,7 +40,22 @@ jobs:
     - name: Set rust version in devcontainer
       run: ./scripts/set-rust-version.sh ${{ matrix.rust_version }}
 
+    - name: Log in to ghcr.io
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
     - name: Build and test
       uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
       with:
+        # Layer cache, published from main. The nightly run builds without cache
+        # to pick up new Rust releases and package updates.
+        imageName: ghcr.io/rusty-projects/dlt_log-rs-devcontainer
+        imageTag: ${{ matrix.rust_version }}
+        noCache: ${{ github.event_name == 'schedule' }}
+        push: ${{ github.repository == 'rusty-projects/dlt_log-rs' && 'filter' || 'never' }}
+        refFilterForPush: refs/heads/main
+        eventFilterForPush: |
+          push
+          schedule
         runCmd: ./scripts/ci.sh

@@ -46,6 +46,8 @@ Always reference these instructions first and fallback to search or bash command
 - The CI script runs pre-commit, build, doc, clippy, fmt check, tests without and with daemon, and the example in sequence.
 - **Other DLT versions**: `./scripts/install-dlt-daemon.sh <revision>` (commit hash, or a tag or branch like `v3.0.0` or `master`) removes the DLT deb packages and installs a build of that git revision of [COVESA/dlt-daemon](https://github.com/COVESA/dlt-daemon) to `/usr` instead. Further arguments are patch files applied before building (`scripts/patches/`, for upstream bugs fixed after a release). This changes the container; rebuild it to get the packaged version back.
 
+- **Devcontainer image cache**: `ci.yml` (tag per Rust version) and `coverage.yml` (tag `default`) publish the image to `ghcr.io/rusty-projects/dlt_log-rs-devcontainer` from `main` and reuse its layers; `dlt-versions.yml` only reads `default`. Nightly runs build without cache, so that `latest`, `beta` and `nightly` do not get outdated.
+
 ## Validation Scenarios
 
 ALWAYS test actual functionality after making changes:
