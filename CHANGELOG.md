@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.0](https://github.com/rusty-projects/dlt_log-rs/compare/v2.0.0...v2.1.0) - 2026-12-03
+
+### Added
+
+- skip disabled levels, send text as UTF-8 ([#190](https://github.com/rusty-projects/dlt_log-rs/pull/190))
+- send buffered messages on flush ([#184](https://github.com/rusty-projects/dlt_log-rs/pull/184))
+
+### Fixed
+
+- prevent use after free when logging at exit ([#189](https://github.com/rusty-projects/dlt_log-rs/pull/189))
+
+### Other
+
+- do not flood the daemon in log_exit ([#191](https://github.com/rusty-projects/dlt_log-rs/pull/191))
+- use version 2 in usage example ([#188](https://github.com/rusty-projects/dlt_log-rs/pull/188))
+
 ## [2.0.0](https://github.com/rusty-projects/dlt_log-rs/compare/v1.1.1...v2.0.0) - 2026-12-03
 
 ### Added
