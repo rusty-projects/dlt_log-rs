@@ -14,6 +14,9 @@ In case you want to set up the environment manually, you need to have a standard
 Additionally, please install the tools listed in the [Dockerfile](.devcontainer/Dockerfile).
 Code coverage requires a nightly toolchain with the `llvm-tools` component, see the rust feature in [devcontainer.json](.devcontainer/devcontainer.json).
 
+CI caches the layers of the devcontainer image in `ghcr.io/rusty-projects/dlt_log-rs-devcontainer`.
+The images are published from `main` by [ci.yml](.github/workflows/ci.yml) and [coverage.yml](.github/workflows/coverage.yml), and rebuilt without cache every night.
+
 ## Building and testing
 Use standard cargo commands to build and test the project.
 

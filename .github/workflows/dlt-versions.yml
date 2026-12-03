@@ -42,6 +42,9 @@ jobs:
       fail-fast: false
 
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # pull the devcontainer image
     timeout-minutes: 30
 
     steps:
@@ -50,9 +53,18 @@ jobs:
       with:
         persist-credentials: false
 
+    - name: Log in to ghcr.io
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
     - name: Build and test
       uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
       with:
+        # layer cache, published by coverage.yml
+        imageName: ghcr.io/rusty-projects/dlt_log-rs-devcontainer
+        imageTag: default
+        push: never
         runCmd: ./scripts/install-dlt-daemon.sh ${{ matrix.dlt.revision }} ${{ matrix.dlt.patch }} && ./scripts/ci.sh
 
   # Unreleased upstream code: run it only nightly, so that it does not run on
@@ -63,6 +75,9 @@ jobs:
     continue-on-error: true
 
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # pull the devcontainer image
     timeout-minutes: 30
 
     steps:
@@ -71,7 +86,16 @@ jobs:
       with:
         persist-credentials: false
 
+    - name: Log in to ghcr.io
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+
     - name: Build and test
       uses: devcontainers/ci@513af61f4de4f75d37e4438f184ba4358f0fc1ca # v0.3.1900000450
       with:
+        # layer cache, published by coverage.yml
+        imageName: ghcr.io/rusty-projects/dlt_log-rs-devcontainer
+        imageTag: default
+        push: never
         runCmd: ./scripts/install-dlt-daemon.sh master && ./scripts/ci.sh
