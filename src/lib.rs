@@ -5,10 +5,11 @@
 #![doc = include_str!("../README.md")]
 
 use log::{Level, Metadata, Record, SetLoggerError};
-use std::ffi::{CStr, CString, NulError};
+use std::ffi::{c_int, CStr, CString, NulError};
 use std::fmt;
 use std::ptr::null_mut;
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Mutex, PoisonError, RwLock};
 
 /// this module includes the generated bindings for the DLT library
 mod libdlt;
@@ -243,6 +244,12 @@ pub fn init(
         return Err(err.into());
     }
 
+    // Stop using DLT before its exit handler frees its state. Exit handlers run in reverse order of
+    // their registration, and DLT has registered its handler in `dlt_register_app`.
+    DLT_GATE.set_owner(std::process::id());
+    let _ = unsafe { atexit(close_gate_at_exit) };
+    // only fails if out of memory, logging still works in this case
+
     // set global logger; fails if another logger is already set
     if let Err(err) = log::set_boxed_logger(Box::new(DltLogger { ctx })) {
         // undo the registration, so that no DLT state is left behind
@@ -261,6 +268,62 @@ pub fn init(
 
 /// Whether [`init`] has set the global logger. The mutex also serializes calls to [`init`].
 static INITIALIZED: Mutex<bool> = Mutex::new(false);
+
+/// Guards the calls to the DLT library of the running logger.
+static DLT_GATE: Gate = Gate::new();
+
+extern "C" {
+    /// `atexit` of the C standard library, which is always linked as the DLT library needs it.
+    fn atexit(callback: extern "C" fn()) -> c_int;
+}
+
+/// Exit handler, waits for running calls to the DLT library and prevents further ones.
+extern "C" fn close_gate_at_exit() {
+    DLT_GATE.close(std::process::id());
+}
+
+/// Allows concurrent calls until it is closed.
+///
+/// The DLT library frees its state in an exit handler, while other threads may still be logging. It
+/// is not safe to use it during or after that, as this accesses freed memory.
+struct Gate {
+    closed: RwLock<bool>,
+    /// ID of the process that may close the gate.
+    owner: AtomicU32,
+}
+
+impl Gate {
+    const fn new() -> Gate {
+        Gate {
+            closed: RwLock::new(false),
+            owner: AtomicU32::new(0),
+        }
+    }
+
+    fn set_owner(&self, pid: u32) {
+        self.owner.store(pid, Ordering::Relaxed);
+    }
+
+    /// Calls `f`, unless the gate is closed.
+    ///
+    /// `f` must not call code of the user, as logging or exiting in there could deadlock.
+    fn pass(&self, f: impl FnOnce()) {
+        let closed = self.closed.read().unwrap_or_else(PoisonError::into_inner);
+        if !*closed {
+            f();
+        }
+    }
+
+    /// Waits for running calls and prevents further ones, if `pid` is the owner.
+    ///
+    /// A forked child inherits the exit handler, but not the threads that may hold the lock, so it
+    /// could wait forever. The DLT library does not free its state in a forked child either.
+    fn close(&self, pid: u32) {
+        if pid == self.owner.load(Ordering::Relaxed) {
+            *self.closed.write().unwrap_or_else(PoisonError::into_inner) = true;
+        }
+    }
+}
 
 struct DltLogger {
     ctx: *mut libdlt::DltContext,
@@ -295,8 +358,10 @@ impl log::Log for DltLogger {
     fn flush(&self) {
         // Messages are sent to the daemon immediately, only those that could not be sent are
         // buffered. Try once to send them, as waiting for the daemon could block forever.
-        let _dlt_return_value = unsafe { libdlt::dlt_user_log_resend_buffer() };
-        // not much we can do here in case of error, the messages stay in the buffer
+        DLT_GATE.pass(|| {
+            let _dlt_return_value = unsafe { libdlt::dlt_user_log_resend_buffer() };
+            // not much we can do here in case of error, the messages stay in the buffer
+        });
     }
 }
 
@@ -313,17 +378,23 @@ impl DltMessage {
         let mut message = DltMessage {
             data: libdlt::DltContextData::default(),
         };
-        let value = unsafe { libdlt::dlt_user_log_write_start(ctx, &mut message.data, level) };
-        (value == DltReturnValue::DLT_RETURN_TRUE).then_some(message)
+        let mut started = false;
+        DLT_GATE.pass(|| {
+            let value = unsafe { libdlt::dlt_user_log_write_start(ctx, &mut message.data, level) };
+            started = value == DltReturnValue::DLT_RETURN_TRUE;
+        });
+        started.then_some(message)
     }
 
     /// Sends the message with the given text.
     fn send(mut self, text: &CStr) {
-        // text that is too long is truncated and reported as error, so send it in any case
-        let _dlt_return_value =
-            unsafe { libdlt::dlt_user_log_write_utf8_string(&mut self.data, text.as_ptr()) };
-        let _dlt_return_value = unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
-        // not much we can do here in case of error
+        DLT_GATE.pass(|| {
+            // text that is too long is truncated and reported as error, so send it in any case
+            let _dlt_return_value =
+                unsafe { libdlt::dlt_user_log_write_utf8_string(&mut self.data, text.as_ptr()) };
+            let _dlt_return_value = unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
+            // not much we can do here in case of error
+        });
     }
 }
 
@@ -333,7 +404,10 @@ impl Drop for DltMessage {
         if !self.data.buffer.is_null() {
             // without handle, the message is not sent, only the buffer is freed
             self.data.handle = null_mut();
-            let _dlt_return_value = unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
+            DLT_GATE.pass(|| {
+                let _dlt_return_value =
+                    unsafe { libdlt::dlt_user_log_write_finish(&mut self.data) };
+            });
         }
     }
 }
@@ -365,6 +439,7 @@ fn to_c_string(mut text: String) -> CString {
 #[cfg(test)]
 mod tests {
     use log::Log;
+    use std::cell::Cell;
 
     use super::*;
 
@@ -409,6 +484,26 @@ mod tests {
         ] {
             assert_eq!(DltError::check(value), Err(expected));
         }
+    }
+
+    #[test]
+    fn test_gate() {
+        let gate = Gate::new();
+        gate.set_owner(1);
+        let calls = Cell::new(0);
+        let pass = || gate.pass(|| calls.set(calls.get() + 1));
+
+        pass();
+        assert_eq!(calls.get(), 1);
+
+        // a forked child does not close the gate
+        gate.close(2);
+        pass();
+        assert_eq!(calls.get(), 2);
+
+        gate.close(1);
+        pass();
+        assert_eq!(calls.get(), 2);
     }
 
     #[test]
