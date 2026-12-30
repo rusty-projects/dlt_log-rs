@@ -116,7 +116,7 @@ ALWAYS test actual functionality after making changes:
 ├── .github/
 │   ├── dependabot.yml
 │   └── workflows/
-│       ├── ci.yml          # Runs scripts/ci.sh in devcontainer for Rust 1.82, latest, beta, nightly
+│       ├── ci.yml          # Runs scripts/ci.sh in devcontainer for Rust 1.88, latest, beta, nightly
 │       ├── dlt-versions.yml # Runs scripts/ci.sh for upstream DLT versions (pinned commits), master nightly
 │       ├── coverage.yml    # Runs scripts/coverage.sh in devcontainer
 │       ├── audit.yml       # cargo audit (security advisories)
@@ -126,7 +126,7 @@ ALWAYS test actual functionality after making changes:
 ```
 
 ### Key Project Information
-- **Language**: Rust (minimum version 1.82, `rust-version` in `Cargo.toml`, tested in CI)
+- **Language**: Rust (minimum version 1.88, `rust-version` in `Cargo.toml`, tested in CI)
 - **Dependencies**: libclang-dev (for bindgen), libdlt-dev (for DLT library), dlt-daemon and dlt-tools (for testing)
 - **Build system**: Cargo with custom build.rs for FFI binding generation
 - **Testing**: Unit tests + integration tests requiring DLT daemon

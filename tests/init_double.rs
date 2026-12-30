@@ -18,7 +18,7 @@ fn init_double() {
 
     // unique marker, so that messages of previous runs do not match
     let marker = format!("double init marker {}", std::process::id());
-    log::info!("{}", marker);
+    log::info!("{marker}");
 
     // get data, skip the check if the daemon is not running
     if let Some(stdout) = common::dlt_receive() {

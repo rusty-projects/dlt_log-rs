@@ -40,8 +40,7 @@ fn log_threads_test() {
     if let Some(stdout) = common::dlt_receive() {
         // 2025/12/11 17:50:20.681606   43991828 000 ECU1 TTHR INT- log info V 1 [[log_threads.rs:29] thread 3 message 7 ddd…]
         let pattern = format!(
-            r"{} {}.*info.*\[\[log_threads\.rs:{}\] thread (\d+) message (\d+) ([a-z]+)\]",
-            app_id, context_id, log_line_number
+            r"{app_id} {context_id}.*info.*\[\[log_threads\.rs:{log_line_number}\] thread (\d+) message (\d+) ([a-z]+)\]"
         );
         let regex = Regex::new(&pattern).unwrap();
 

@@ -14,7 +14,7 @@ fn log_test() {
     // unique marker, so that messages of previous runs do not match
     let info_test_msg = format!("Test info {}", std::process::id());
     let info_log_line_number = line!() + 1;
-    log::info!("{}", info_test_msg);
+    log::info!("{info_test_msg}");
     log::debug!("Test debug");
     log::trace!("Test trace");
 
