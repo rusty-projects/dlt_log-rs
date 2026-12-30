@@ -5,7 +5,7 @@
   },
   "features": {
     "ghcr.io/devcontainers/features/rust:1.6.1": {
-      "version": "nightly-2026-10-03",
+      "version": "nightly-2026-12-23",
       "profile": "default",
       "targets": "",
       "components": "rust-analyzer,rust-src,rustfmt,clippy,llvm-tools"
