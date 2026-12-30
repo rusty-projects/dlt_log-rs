@@ -47,7 +47,7 @@ fn log_level_test() {
         log::info!("panicking {} {}", marker, Panicking(marker));
     }))
     .is_err());
-    log::info!("after panic {}", marker);
+    log::info!("after panic {marker}");
 
     // get data, skip the check if the daemon is not running
     if let Some(stdout) = common::dlt_receive() {
@@ -56,7 +56,7 @@ fn log_level_test() {
             ("after panic", true),
             ("panicking", false),
         ] {
-            let pattern = format!(r"TEST LVL.*info.*\] {} {}", text, marker);
+            let pattern = format!(r"TEST LVL.*info.*\] {text} {marker}");
             assert_eq!(
                 Regex::new(&pattern).unwrap().is_match(&stdout),
                 expected,

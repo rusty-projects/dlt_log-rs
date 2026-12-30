@@ -23,7 +23,7 @@ jobs:
   build:
     strategy:
       matrix:
-        rust_version: ["1.82", "latest", "beta", "nightly"] # 1.82: oldest supported version
+        rust_version: ["1.88", "latest", "beta", "nightly"] # 1.88: oldest supported version
       fail-fast: false
 
     runs-on: ubuntu-24.04

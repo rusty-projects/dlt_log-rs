@@ -137,7 +137,7 @@ impl fmt::Display for InitializeError {
             InitializeError::AlreadyInitialized => write!(f, "DLT logger is already initialized"),
             InitializeError::LoggerError(_) => write!(f, "failed to set the logger"),
             InitializeError::DltLibraryError(err) => {
-                write!(f, "DLT library returned an error: {}", err)
+                write!(f, "DLT library returned an error: {err}")
             }
         }
     }
@@ -652,7 +652,7 @@ mod tests {
                 .line(Some(1))
                 .build();
 
-            assert_eq!(format_message(&record), format!("[{}:1] message", expected));
+            assert_eq!(format_message(&record), format!("[{expected}:1] message"));
         }
     }
 }

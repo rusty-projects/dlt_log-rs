@@ -9,7 +9,7 @@ fn log_flush_test() {
 
     // unique marker, so that messages of previous runs do not match
     let marker = format!("flush marker {}", std::process::id());
-    log::info!("{}", marker);
+    log::info!("{marker}");
     // nothing is buffered if the daemon is running, so this must neither block nor repeat messages;
     // without daemon, it must return although the message cannot be sent
     log::logger().flush();

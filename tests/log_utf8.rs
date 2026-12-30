@@ -9,7 +9,7 @@ fn log_utf8_test() {
 
     // unique marker, so that messages of previous runs do not match
     let marker = format!("utf8 marker {}", std::process::id());
-    log::info!("{} short grüße €", marker);
+    log::info!("{marker} short grüße €");
     // too long messages with characters of 3 and 4 bytes, shifted so that the limit of DLT is at
     // each position within a character
     for character in ["€", "🦀"] {

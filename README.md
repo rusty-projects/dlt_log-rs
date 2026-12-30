@@ -61,7 +61,7 @@ DLT_LOCAL_PRINT_MODE=FORCE_ON DLT_INITIAL_LOG_LEVEL="::6" cargo run --example si
 
 ## Build requirements
 
-At least Rust 1.82 is required, as the latest `bindgen` does not support older versions, see [bindgen issue #3052](https://github.com/rust-lang/rust-bindgen/issues/3052).
+At least Rust 1.88 is required, as the latest `prettyplease`, a dependency of `bindgen`, does not support older versions.
 
 [`bindgen`](https://docs.rs/bindgen) generates the FFI bindings to the DLT C library during the build, so that they match the headers of your DLT library.
 It needs `libclang-dev`, and linking needs `libdlt-dev`. On Ubuntu:
