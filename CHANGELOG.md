@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.1.1](https://github.com/rusty-projects/dlt_log-rs/compare/v2.1.0...v2.1.1) - 2026-12-30
+
+### Other
+
+- *(deps)* update devcontainer and CI tools ([#196](https://github.com/rusty-projects/dlt_log-rs/pull/196))
+- raise minimum Rust version to 1.88 ([#197](https://github.com/rusty-projects/dlt_log-rs/pull/197))
+- *(deps)* Bump the "devcontainer" group with 1 update across multiple ecosystems ([#192](https://github.com/rusty-projects/dlt_log-rs/pull/192))
+- *(deps)* Bump release-plz/action from 0.5.148 to 0.5.149 in the github-actions group ([#195](https://github.com/rusty-projects/dlt_log-rs/pull/195))
+- *(deps)* Bump filelock from 4.2.12 to 4.3.0 in /.devcontainer ([#193](https://github.com/rusty-projects/dlt_log-rs/pull/193))
+
 ## [2.1.0](https://github.com/rusty-projects/dlt_log-rs/compare/v2.0.0...v2.1.0) - 2026-12-03
 
 ### Added
