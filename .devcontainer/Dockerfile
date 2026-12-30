@@ -15,8 +15,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # cargo-llvm-cov for coverage measurement, pinned and checksum-verified
-ARG LLVM_COV_VERSION=0.9.1
-ARG LLVM_COV_SHA256=b3f68e625481fed9b16444174f3fa5ebcdbde4a1878803a35eabe2dcefcdc41a
+ARG LLVM_COV_VERSION=0.9.4
+ARG LLVM_COV_SHA256=d01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482
 RUN curl -LsSf -o /tmp/cargo-llvm-cov.tar.gz \
         "https://github.com/taiki-e/cargo-llvm-cov/releases/download/v${LLVM_COV_VERSION}/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz" \
     && echo "${LLVM_COV_SHA256}  /tmp/cargo-llvm-cov.tar.gz" | sha256sum --check --strict \
